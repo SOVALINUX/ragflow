@@ -547,10 +547,17 @@ func ParseListModel(modelList ModelList) []ListModelResponse {
 
 		if model.ContextLength != nil && *model.ContextLength > 0 {
 			modelResponse.ContextLength = model.ContextLength
+		} else if l := model.Limits; l != nil && l.MaxTotalTokens != nil && *l.MaxTotalTokens > 0 {
+			// DIAL/Azure context window: total, else the input limit.
+			modelResponse.ContextLength = l.MaxTotalTokens
+		} else if l != nil && l.MaxPromptTokens != nil && *l.MaxPromptTokens > 0 {
+			modelResponse.ContextLength = l.MaxPromptTokens
 		} else if model.ContextWindow != nil && *model.ContextWindow > 0 {
 			modelResponse.ContextLength = model.ContextWindow
 		}
-		if model.MaxTokens != nil && *model.MaxTokens > 0 {
+		if l := model.Limits; l != nil && l.MaxCompletionTokens != nil && *l.MaxCompletionTokens > 0 {
+			modelResponse.MaxOutput = l.MaxCompletionTokens
+		} else if model.MaxTokens != nil && *model.MaxTokens > 0 {
 			modelResponse.MaxOutput = model.MaxTokens
 		}
 
