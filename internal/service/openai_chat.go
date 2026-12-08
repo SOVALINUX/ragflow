@@ -43,12 +43,10 @@ type OpenAIRequest struct {
 	Chat *entity.Chat
 	// Messages are pre-normalized: system messages removed, leading assistant
 	// removed, content coerced to string (vision parts dropped).
-	Messages           []map[string]interface{}
-	Stream             bool
-	NeedReference      bool
-	IncludeRefMetadata bool
-	MetadataFields     []string
-	MetadataCondition  map[string]interface{}
+	Messages          []map[string]interface{}
+	Stream            bool
+	NeedReference     bool
+	MetadataCondition map[string]interface{}
 	// Internet not plumbed — matches Python's openai_api.py behavior.
 	GenerationConfig map[string]interface{}
 }
@@ -186,8 +184,6 @@ func (s *OpenAIChatService) OpenAIChatCompletions(c *gin.Context, chatID string,
 	}
 
 	needReference := false
-	includeRefMetadata := false
-	var metadataFields []string
 	var metadataCondition map[string]interface{}
 	if eb, ok := req.ExtraBody.(map[string]interface{}); ok {
 		if v, hasRef := eb["reference"].(bool); hasRef {
@@ -200,25 +196,16 @@ func (s *OpenAIChatService) OpenAIChatCompletions(c *gin.Context, chatID string,
 				s.writeDataError(c, "reference_metadata must be an object.")
 				return
 			}
-			if inc, hasInc := rm["include"].(bool); hasInc {
-				includeRefMetadata = inc
-			}
 			if rawFields, hasFields := rm["fields"]; hasFields && rawFields != nil {
 				rawArr, rawOK := rawFields.([]interface{})
 				if !rawOK {
 					s.writeDataError(c, "reference_metadata.fields must be an array.")
 					return
 				}
-				if len(rawArr) == 0 {
-					metadataFields = []string{}
-				} else {
-					for _, f := range rawArr {
-						str, ok := f.(string)
-						if !ok {
-							s.writeDataError(c, "reference_metadata.fields must be an array.")
-							return
-						}
-						metadataFields = append(metadataFields, str)
+				for _, f := range rawArr {
+					if _, ok := f.(string); !ok {
+						s.writeDataError(c, "reference_metadata.fields must be an array.")
+						return
 					}
 				}
 			}
@@ -274,16 +261,14 @@ func (s *OpenAIChatService) OpenAIChatCompletions(c *gin.Context, chatID string,
 
 	stream := req.Stream != nil && *req.Stream
 	openaiReq := &OpenAIRequest{
-		ChatID:             chatID,
-		Model:              resolvedModel,
-		Chat:               dialog,
-		Messages:           normalizedMessages,
-		Stream:             stream,
-		NeedReference:      needReference,
-		IncludeRefMetadata: includeRefMetadata,
-		MetadataFields:     metadataFields,
-		MetadataCondition:  metadataCondition,
-		GenerationConfig:   genCfg,
+		ChatID:            chatID,
+		Model:             resolvedModel,
+		Chat:              dialog,
+		Messages:          normalizedMessages,
+		Stream:            stream,
+		NeedReference:     needReference,
+		MetadataCondition: metadataCondition,
+		GenerationConfig:  genCfg,
 	}
 
 	completionID := fmt.Sprintf("chatcmpl-%s", openaiReq.ChatID)
@@ -400,7 +385,6 @@ func (s *OpenAIChatService) OpenAIChatCompletions(c *gin.Context, chatID string,
 							finalReference = formatChunks(chunks)
 						}
 					}
-					s.enrichChunksWithDocumentMetadata(ctx, finalReference, dialog.TenantID, openaiReq.IncludeRefMetadata, openaiReq.MetadataFields)
 					completionTok = tokenizer.NumTokensFromString(finalContent)
 					_ = sendEvent(OpenAIStreamEvent{
 						Kind:             OpenAIEventFinal,
@@ -449,7 +433,6 @@ func (s *OpenAIChatService) OpenAIChatCompletions(c *gin.Context, chatID string,
 					}
 				}
 			}
-			s.enrichChunksWithDocumentMetadata(ctx, finalReference, dialog.TenantID, openaiReq.IncludeRefMetadata, openaiReq.MetadataFields)
 			_ = sendEvent(OpenAIStreamEvent{
 				Kind:             OpenAIEventFinal,
 				FinalAnswer:      strings.TrimSpace(fullContent),
@@ -497,7 +480,6 @@ func (s *OpenAIChatService) OpenAIChatCompletions(c *gin.Context, chatID string,
 					resp.Reference = formatChunks(chunks)
 				}
 			}
-			s.enrichChunksWithDocumentMetadata(ctx, resp.Reference, dialog.TenantID, openaiReq.IncludeRefMetadata, openaiReq.MetadataFields)
 		}
 
 		contextUsed := 0
@@ -609,6 +591,13 @@ func openAIChatKwargs(req *OpenAIChatRequest, needReference bool, docIDsStr stri
 	}
 	if req.Reasoning != nil {
 		kwargs["reasoning"] = req.Reasoning
+	}
+	// The pipeline merges this over prompt_config.reference_metadata, so the
+	// request overrides the chat setting for both the prompt and the references.
+	if eb, ok := req.ExtraBody.(map[string]interface{}); ok {
+		if rm, ok := eb["reference_metadata"].(map[string]interface{}); ok {
+			kwargs["reference_metadata"] = rm
+		}
 	}
 	return kwargs
 }
@@ -734,34 +723,6 @@ func formatChunks(chunks []map[string]interface{}) []FormattedChunk {
 		})
 	}
 	return out
-}
-
-// enrichChunksWithDocumentMetadata enriches chunks with document metadata.
-// Mirrors Python's enrich_chunks_with_document_metadata() in
-// api/utils/reference_metadata_utils.py.
-// When fields is a non-nil empty slice (explicitly provided as []), enrichment
-// is skipped — matching Python's behavior for {"fields": []}.
-func (s *OpenAIChatService) enrichChunksWithDocumentMetadata(ctx context.Context, chunks []FormattedChunk, tenantID string, include bool, fields []string) {
-	if !include || len(chunks) == 0 || s == nil || s.pipeline.MetadataSvc == nil {
-		return
-	}
-	if fields != nil && len(fields) == 0 {
-		return
-	}
-	maps := make([]map[string]interface{}, len(chunks))
-	for i, ch := range chunks {
-		maps[i] = map[string]interface{}{
-			"kb_id":             ch.DatasetID,
-			"doc_id":            ch.DocumentID,
-			"document_metadata": ch.DocumentMetadata,
-		}
-	}
-	s.pipeline.MetadataSvc.EnrichChunksWithDocMetadata(ctx, maps, tenantID, fields)
-	for i, m := range maps {
-		if md, ok := m["document_metadata"]; ok {
-			chunks[i].DocumentMetadata = md
-		}
-	}
 }
 
 // streamChatCompletionSSE drains events and writes SSE chunks.

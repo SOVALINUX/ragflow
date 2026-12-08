@@ -463,8 +463,13 @@ func AttachDocMetaToChunks(chunks []map[string]interface{}, metaByDoc DocMetaMap
 
 // EnrichChunksWithDocMetadata attaches document metadata to each chunk in-place.
 // Combines CollectDocIDsByKB, FetchDocMetaByKB, and AttachDocMetaToChunks.
+// metadataFields follows common.ResolveReferenceMetadata: nil attaches every
+// key, an empty non-nil slice attaches nothing, otherwise it is an allowlist.
 func (s *MetadataService) EnrichChunksWithDocMetadata(ctx context.Context, chunks []map[string]interface{}, tenantID string, metadataFields []string) {
 	if len(chunks) == 0 || s.docEngine == nil {
+		return
+	}
+	if metadataFields != nil && len(metadataFields) == 0 {
 		return
 	}
 	docIDsByKB := CollectDocIDsByKB(chunks)

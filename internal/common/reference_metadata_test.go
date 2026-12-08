@@ -140,3 +140,48 @@ func TestResolveReferenceMetadata_PartialOverride(t *testing.T) {
 		t.Errorf("expected [from_config], got %v", fields)
 	}
 }
+
+func TestResolveReferenceMetadata_EmptyFieldsIsNonNil(t *testing.T) {
+	// An explicit [] selects no keys and must stay distinguishable from an
+	// omitted "fields", which selects every key.
+	for name, empty := range map[string]interface{}{
+		"[]interface{}": []interface{}{},
+		"[]string":      []string{},
+	} {
+		config := map[string]interface{}{
+			"reference_metadata": map[string]interface{}{"include": true, "fields": empty},
+		}
+		include, fields := ResolveReferenceMetadata(nil, config)
+		if !include {
+			t.Errorf("%s: expected include=true", name)
+		}
+		if fields == nil || len(fields) != 0 {
+			t.Errorf("%s: expected empty non-nil fields, got %#v", name, fields)
+		}
+	}
+}
+
+func TestResolveReferenceMetadata_RequestEmptyFieldsOverrideConfigList(t *testing.T) {
+	config := map[string]interface{}{
+		"reference_metadata": map[string]interface{}{"include": true, "fields": []interface{}{"a"}},
+	}
+	request := map[string]interface{}{
+		"reference_metadata": map[string]interface{}{"fields": []interface{}{}},
+	}
+	include, fields := ResolveReferenceMetadata(request, config)
+	if !include || fields == nil || len(fields) != 0 {
+		t.Errorf("expected include=true with empty non-nil fields, got %v %#v", include, fields)
+	}
+}
+
+func TestResolveReferenceMetadata_FieldsAreCopied(t *testing.T) {
+	src := []string{"a"}
+	config := map[string]interface{}{
+		"reference_metadata": map[string]interface{}{"include": true, "fields": src},
+	}
+	_, fields := ResolveReferenceMetadata(nil, config)
+	fields[0] = "mutated"
+	if src[0] != "a" {
+		t.Errorf("resolved fields alias the caller's slice: %v", src)
+	}
+}

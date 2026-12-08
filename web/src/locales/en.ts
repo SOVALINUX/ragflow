@@ -1380,6 +1380,14 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
       multiTurn: 'Multi-turn optimization',
       multiTurnTip:
         'This optimizes user queries using context in a multi-round conversation. When enabled, it will consume additional LLM tokens.',
+      referenceMetadata: 'Document metadata',
+      referenceMetadataTip:
+        'Document-level metadata (for example source_date or doc_type) shown to the model in its prompt and returned with each reference. A request can override this setting. Fewer fields use fewer tokens.',
+      referenceMetadataNone: 'None',
+      referenceMetadataAll: 'All fields',
+      referenceMetadataSelected: 'Selected fields',
+      referenceMetadataFieldsPlaceholder:
+        'Comma-separated field names, e.g. source_date, doc_type',
       howUseId: 'How to use chat ID?',
       description: 'Description of assistant',
       descriptionPlaceholder: "I'm a chat assistant.",

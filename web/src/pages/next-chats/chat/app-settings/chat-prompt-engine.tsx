@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { AgenticTemplateFormField } from './agentic-template-form-field';
 import { DynamicVariableForm } from './dynamic-variable';
+import { ReferenceMetadataFormField } from './reference-metadata-form-field';
 
 interface ChatPromptEngineProps {
   prefix?: string;
@@ -81,6 +82,9 @@ export function ChatPromptEngine({
         ></SwitchFormField>
         <WebSearchFormField prefix={prefix} />
         <MetadataFilter></MetadataFilter>
+        <ReferenceMetadataFormField
+          name={prefixName(prefix, 'prompt_config.reference_metadata')}
+        />
 
         <Collapse
           title={t('chat.naiveSettings')}

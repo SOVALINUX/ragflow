@@ -673,7 +673,7 @@ func (s *ChatPipelineService) AsyncChat(
 				common.Info("SQL retrieval succeeded, skipping vector retrieval")
 
 				// Enrich chunks with document metadata
-				if includeRefMeta, metadataFields := s.resolveReferenceMetadata(promptConfig, kwargs); includeRefMeta && len(chunks) > 0 {
+				if includeRefMeta, metadataFields := common.ResolveReferenceMetadata(kwargs, promptConfig); includeRefMeta && len(chunks) > 0 {
 					if len(kbs) != 1 {
 						hasMissingKBID := false
 						for _, cm := range chunks {
@@ -1101,9 +1101,7 @@ func (s *ChatPipelineService) AsyncChat(
 
 		// Enrich chunks with document metadata AFTER all retrieval adds.
 		// Request values (kwargs) take precedence over config values.
-		if includeRefMeta, metadataFields := s.resolveReferenceMetadata(promptConfig, kwargs); includeRefMeta {
-			s.enrichChunksWithMetadata(ctx, kbinfos, chat.TenantID, metadataFields)
-		}
+		s.attachReferenceMetadata(ctx, kbinfos, chat.TenantID, promptConfig, kwargs)
 		timer.Exit(common.PhaseRetrieval)
 
 		// === Phase 10: Build LLM Request ===
@@ -2923,76 +2921,19 @@ func truncateForLog(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// resolveReferenceMetadata mirrors Python's
-// `resolve_reference_metadata_preferences` in
-// api/utils/reference_metadata_utils.py:22-62. Returns (include,
-// fields). The Python algorithm:
-//
-//	resolved = {**config["reference_metadata"], **request["reference_metadata"]}
-//	if "include_metadata" in request: resolved["include"] = ...
-//	if "metadata_fields" in request: resolved["fields"] = ...
-//	include = bool(resolved.get("include", False))
-//	fields = resolved.get("fields") → list of strings
-//
-// Config is `promptConfig["reference_metadata"]`, request is `kwargs`.
-// `kwargs` takes precedence for both `include_metadata` (legacy) and
-// `metadata_fields` (legacy), and for the entire `reference_metadata`
-// sub-dict (preferred).
-func (s *ChatPipelineService) resolveReferenceMetadata(promptConfig map[string]interface{}, kwargs map[string]interface{}) (bool, []string) {
-	resolved := map[string]interface{}{}
-
-	// Layer 1: prompt_config["reference_metadata"] (config).
-	if promptConfig != nil {
-		if cfgRef, ok := promptConfig["reference_metadata"].(map[string]interface{}); ok {
-			for k, v := range cfgRef {
-				resolved[k] = v
-			}
-		}
+// attachReferenceMetadata applies the chat's reference_metadata setting (the
+// request in kwargs over prompt_config) to the retrieved chunks. The enriched
+// chunks feed both the LLM prompt (kbPrompt) and the returned references, so one
+// setting drives both: include=false or fields=[] attaches nothing, no fields
+// attaches every key, a list is an allowlist.
+func (s *ChatPipelineService) attachReferenceMetadata(ctx context.Context, kbinfos map[string]interface{}, tenantID string, promptConfig, kwargs map[string]interface{}) {
+	if include, fields := common.ResolveReferenceMetadata(kwargs, promptConfig); include {
+		s.enrichChunksWithMetadata(ctx, kbinfos, tenantID, fields)
 	}
-	// Layer 2: kwargs["reference_metadata"] (request, takes precedence).
-	if kwargs != nil {
-		if reqRef, ok := kwargs["reference_metadata"].(map[string]interface{}); ok {
-			for k, v := range reqRef {
-				resolved[k] = v
-			}
-		}
-		// Layer 3: legacy request keys (kwargs).
-		if v, ok := kwargs["include_metadata"]; ok {
-			if b, ok := v.(bool); ok {
-				resolved["include"] = b
-			}
-		}
-		if v, ok := kwargs["metadata_fields"]; ok {
-			resolved["fields"] = v
-		}
-	}
-
-	include, _ := resolved["include"].(bool)
-	if !include {
-		return false, nil
-	}
-	rawFields, ok := resolved["fields"]
-	if !ok || rawFields == nil {
-		return true, nil
-	}
-	switch v := rawFields.(type) {
-	case []string:
-		return true, v
-	case []interface{}:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return true, out
-	}
-	return true, nil
 }
 
-// enrichChunksWithMetadata enriches chunk records in kbinfos with document-level
-// metadata. Mirrors Python's enrich_chunks_with_document_metadata() in
-// api/utils/reference_metadata_utils.py.
+// enrichChunksWithMetadata attaches document-level metadata to the chunks in
+// kbinfos. fields follows common.ResolveReferenceMetadata.
 func (s *ChatPipelineService) enrichChunksWithMetadata(ctx context.Context, kbinfos map[string]interface{}, tenantID string, fields []string) {
 	chunksRaw, ok := kbinfos["chunks"].([]map[string]interface{})
 	if !ok || len(chunksRaw) == 0 {

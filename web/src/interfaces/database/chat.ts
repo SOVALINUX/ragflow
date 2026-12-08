@@ -45,6 +45,7 @@ export interface PromptConfig {
   quote: boolean;
   keyword: boolean;
   refine_multiturn: boolean;
+  reference_metadata?: { include: boolean; fields?: string[] };
   use_kg: boolean;
   reasoning?: boolean;
   cross_languages?: Array<string>;

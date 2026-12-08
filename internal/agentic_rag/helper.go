@@ -560,6 +560,15 @@ func formatLocateResultsXML(ctx context.Context, tool, query string, hits []snip
 	truncatedHits := 0
 	previewHits := 0
 	repeatHits := 0
+	hitChunks := make([]runtime.RetrievalChunk, 0, len(hits))
+	for _, h := range hits {
+		if !h.web {
+			hitChunks = append(hitChunks, h.chunk)
+		}
+	}
+	docMeta := docMetadataFor(ctx, hitChunks)
+	// A document's metadata is printed once per result, on its first chunk.
+	metaShown := make(map[string]struct{}, len(docMeta))
 	for i, h := range hits {
 		c := h.chunk
 		refAttr := ""
@@ -604,6 +613,12 @@ func formatLocateResultsXML(ctx context.Context, tool, query string, hits []snip
 			xmlEscape(c.DatasetID), xmlEscape(c.DocumentName), c.Score,
 			utf8.RuneCountInString(c.Content), refAttr, truncatedAttr, matchAttr, sourceAttr, repeatAttr,
 		))
+		if _, shown := metaShown[c.DocumentID]; !shown && !h.web {
+			if xml := docMetadataXML(docMeta[c.DocumentID]); xml != "" {
+				b.WriteString(xml)
+				metaShown[c.DocumentID] = struct{}{}
+			}
+		}
 		if h.snippet != "" && !repeat {
 			b.WriteString(fmt.Sprintf("<match_snippet>%s</match_snippet>\n", xmlEscape(h.snippet)))
 		}
@@ -722,6 +737,10 @@ func renderChunksXML(ctx context.Context, docID string, chunks []runtime.Retriev
 		xmlEscape(docID), len(chunks), anchorMeta))
 	if notice != "" {
 		b.WriteString(fmt.Sprintf("<notice>%s</notice>\n", xmlEscape(notice)))
+	}
+	// Every chunk belongs to docID, so its metadata is printed once for the page.
+	if len(chunks) > 0 {
+		b.WriteString(docMetadataXML(docMetadataFor(ctx, chunks)[docID]))
 	}
 	repeats := 0
 	for _, c := range chunks {

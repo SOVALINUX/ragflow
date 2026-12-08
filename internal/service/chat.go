@@ -1527,9 +1527,7 @@ func (s *ChatService) GetChat(ctx context.Context, chatID string) (*GetChatRespo
 		if _, hasInclude := refMeta["include"]; !hasInclude {
 			refMeta["include"] = false
 		}
-		if _, hasFields := refMeta["fields"]; !hasFields {
-			refMeta["fields"] = []interface{}{}
-		}
+		// "fields" stays as stored: absent means every key, [] means none.
 		chat.PromptConfig["reference_metadata"] = refMeta
 
 		// refine_multiturn is required by the frontend schema (z.boolean()),

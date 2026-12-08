@@ -749,14 +749,9 @@ func TestBuildSQLReference_MultiRowTable(t *testing.T) {
 	}
 }
 
-// --- P4 _resolve_reference_metadata ---
-
-// TestResolveReferenceMetadata covers the prompt_config + kwargs
-// resolution (matches Python's
-// `resolve_reference_metadata_preferences` at
-// api/utils/reference_metadata_utils.py:22-62).
-func TestResolveReferenceMetadata(t *testing.T) {
-	s := &ChatPipelineService{}
+// TestChatReferenceMetadataResolution covers the kwargs-over-prompt_config
+// resolution the chat pipeline feeds into both the prompt and the references.
+func TestChatReferenceMetadataResolution(t *testing.T) {
 	cases := []struct {
 		name       string
 		promptCfg  map[string]interface{}
@@ -775,7 +770,12 @@ func TestResolveReferenceMetadata(t *testing.T) {
 			"reference_metadata": map[string]interface{}{"include": true, "fields": []string{"a"}},
 		}, map[string]interface{}{
 			"include_metadata": false,
-		}, false, nil},
+		}, false, []string{"a"}},
+		{"explicit empty fields selects none", map[string]interface{}{
+			"reference_metadata": map[string]interface{}{"include": true},
+		}, map[string]interface{}{
+			"reference_metadata": map[string]interface{}{"fields": []interface{}{}},
+		}, true, []string{}},
 		{"kwargs include_metadata true", nil, map[string]interface{}{
 			"include_metadata": true,
 		}, true, nil},
@@ -794,7 +794,7 @@ func TestResolveReferenceMetadata(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			inc, fields := s.resolveReferenceMetadata(c.promptCfg, c.kwargs)
+			inc, fields := common.ResolveReferenceMetadata(c.kwargs, c.promptCfg)
 			if inc != c.wantInc {
 				t.Errorf("include = %v, want %v", inc, c.wantInc)
 			}

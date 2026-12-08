@@ -19,7 +19,10 @@ package common
 // ResolveReferenceMetadata resolves metadata include/fields from request and
 // optional config. Request values take precedence over config values.
 // Supports legacy request keys: include_metadata / metadata_fields.
-// Python equivalent: api/utils/reference_metadata_utils.py::resolve_reference_metadata_preferences()
+//
+// The returned fields distinguish three cases: nil means "fields" was absent or
+// null (every metadata key), an empty non-nil slice means an explicit [] (no
+// keys), and a populated slice is an allowlist.
 func ResolveReferenceMetadata(requestPayload, configPayload map[string]interface{}) (bool, []string) {
 	resolved := make(map[string]interface{})
 
@@ -50,15 +53,17 @@ func ResolveReferenceMetadata(requestPayload, configPayload map[string]interface
 
 	include, _ := resolved["include"].(bool)
 
-	rawFields, ok := resolved["fields"].([]interface{})
-	if !ok {
-		return include, nil
-	}
-	var fields []string
-	for _, f := range rawFields {
-		if s, ok := f.(string); ok {
-			fields = append(fields, s)
+	switch raw := resolved["fields"].(type) {
+	case []string:
+		return include, append([]string{}, raw...)
+	case []interface{}:
+		fields := make([]string, 0, len(raw))
+		for _, f := range raw {
+			if s, ok := f.(string); ok {
+				fields = append(fields, s)
+			}
 		}
+		return include, fields
 	}
-	return include, fields
+	return include, nil
 }

@@ -37,6 +37,28 @@ type EmbeddingCheckResponse struct {
 	Results []EmbeddingCheckResult `json:"results"`
 }
 
+// ReferenceMetadataRequest selects the document-level metadata returned on each
+// retrieved chunk. It is opt-in: without Include set to true no chunk carries
+// document_metadata. Fields omitted (or null) returns every metadata key, an
+// empty list returns none, and a list is an allowlist of keys.
+type ReferenceMetadataRequest struct {
+	Include *bool     `json:"include,omitempty"`
+	Fields  *[]string `json:"fields,omitempty"`
+}
+
+// Resolve returns the include flag and field selection in the form used by
+// common.ResolveReferenceMetadata: nil fields selects every key, an empty
+// non-nil slice selects none.
+func (r *ReferenceMetadataRequest) Resolve() (bool, []string) {
+	if r == nil || r.Include == nil || !*r.Include {
+		return false, nil
+	}
+	if r.Fields == nil {
+		return true, nil
+	}
+	return true, append([]string{}, *r.Fields...)
+}
+
 // SearchDatasetsRequest is the request structure for searching chunks across datasets.
 type SearchDatasetsRequest struct {
 	DatasetIDs               []string               `json:"dataset_ids" binding:"required"`
@@ -64,6 +86,8 @@ type SearchDatasetsRequest struct {
 	IncludeCompiledChunks    *bool                  `json:"include_knowledge_compilation,omitempty"`
 
 	KnowledgeCompilationScope string `json:"knowledge_compilation_scope,omitempty"`
+
+	ReferenceMetadata *ReferenceMetadataRequest `json:"reference_metadata,omitempty"`
 }
 
 // SearchDatasetsResponse is the response structure for dataset search results.
@@ -99,6 +123,8 @@ type SearchDatasetRequest struct {
 	IncludeCompiledChunks    *bool                  `json:"include_knowledge_compilation,omitempty"`
 
 	KnowledgeCompilationScope string `json:"knowledge_compilation_scope,omitempty"`
+
+	ReferenceMetadata *ReferenceMetadataRequest `json:"reference_metadata,omitempty"`
 }
 
 // ToSearchDatasetsRequest converts a single-dataset search request into the multi-dataset form.
@@ -131,6 +157,8 @@ func (req *SearchDatasetRequest) ToSearchDatasetsRequest(datasetID string) *Sear
 		IncludeCompiledChunks:    req.IncludeCompiledChunks,
 
 		KnowledgeCompilationScope: req.KnowledgeCompilationScope,
+
+		ReferenceMetadata: req.ReferenceMetadata,
 	}
 }
 

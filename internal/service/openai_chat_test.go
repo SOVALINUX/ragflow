@@ -26,6 +26,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"ragflow/internal/common"
 	"ragflow/internal/entity"
 	"ragflow/internal/tokenizer"
 )
@@ -554,6 +555,33 @@ func TestOpenAI_ChatKwargs_ReasoningDrivesAgentic(t *testing.T) {
 		if _, has := extractGenerationConfig(&req)["reasoning"]; has {
 			t.Errorf("body %s: reasoning must not enter the generation config", body)
 		}
+	}
+}
+
+// TestOpenAI_ChatKwargs_ReferenceMetadataOverridesPromptConfig pins that the
+// request's extra_body.reference_metadata reaches the pipeline, where it is
+// merged over prompt_config and drives both the prompt and the references.
+func TestOpenAI_ChatKwargs_ReferenceMetadataOverridesPromptConfig(t *testing.T) {
+	var req OpenAIChatRequest
+	body := `{"model":"model","messages":[{"role":"user","content":"q"}],"extra_body":{"reference_metadata":{"include":true,"fields":["source_date"]}}}`
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatalf("unmarshal %s: %v", body, err)
+	}
+	kwargs := openAIChatKwargs(&req, true, "")
+	promptConfig := map[string]interface{}{
+		"reference_metadata": map[string]interface{}{"include": false, "fields": []interface{}{"doc_type"}},
+	}
+	include, fields := common.ResolveReferenceMetadata(kwargs, promptConfig)
+	if !include || len(fields) != 1 || fields[0] != "source_date" {
+		t.Errorf("resolved (%v, %v), want (true, [source_date])", include, fields)
+	}
+
+	var plain OpenAIChatRequest
+	if err := json.Unmarshal([]byte(`{"model":"model","messages":[{"role":"user","content":"q"}]}`), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := openAIChatKwargs(&plain, true, "")["reference_metadata"]; has {
+		t.Error("a request without reference_metadata must leave the chat setting in charge")
 	}
 }
 
