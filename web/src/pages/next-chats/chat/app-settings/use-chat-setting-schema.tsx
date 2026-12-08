@@ -29,6 +29,12 @@ export function buildChatSettingFormSchema(t: (key: string) => string) {
     prologue: z.string().optional(),
     system: z.string().min(1, { message: t('systemMessage') }),
     refine_multiturn: z.boolean(),
+    reference_metadata: z
+      .object({
+        include: z.boolean(),
+        fields: z.array(z.string()).optional(),
+      })
+      .optional(),
     parameters: z
       .array(
         z.object({

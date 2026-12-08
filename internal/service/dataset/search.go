@@ -93,6 +93,8 @@ func (d *DatasetService) SearchDatasets(ctx context.Context, req *service.Search
 		rerankID = *req.RerankID
 	}
 
+	includeDocMetadata, docMetadataFields := req.ReferenceMetadata.Resolve()
+
 	question := req.Question
 	datasetIDs := req.DatasetIDs
 	metadataFilter := req.MetadataFilter
@@ -380,6 +382,12 @@ func (d *DatasetService) SearchDatasets(ctx context.Context, req *service.Search
 		}
 
 		filteredChunks = nlp.RetrievalByChildren(filteredChunks, tenantIDs, d.docEngine, ctx)
+		// Attach document metadata while chunks still carry the engine keys
+		// (kb_id, doc_id); formatDatasetSearchChunks renames them and reuses
+		// "id" for the chunk id.
+		if includeDocMetadata {
+			enrichChunksWithDocMetadata(ctx, metadataSvc, filteredChunks, kbRecords, docMetadataFields)
+		}
 		formatDatasetSearchChunks(filteredChunks, req.IncludeCompiledChunks)
 
 		common.Info("SearchDatasets completed", zap.String("userID", userID), zap.Any("kbID", datasetIDs), zap.String("question", question), zap.Int64("chunkCount", int64(len(filteredChunks))))
@@ -492,6 +500,34 @@ func formatDatasetSearchChunks(filteredChunks []map[string]interface{}, includeC
 				delete(filteredChunks[i], oldKey)
 			}
 		}
+	}
+}
+
+// enrichChunksWithDocMetadata attaches document_metadata to the retrieved chunks.
+// Each dataset's documents are looked up in the metadata index of the tenant that
+// owns the dataset, so team-shared datasets resolve against the sharing tenant
+// rather than the caller's. fields follows common.ResolveReferenceMetadata.
+func enrichChunksWithDocMetadata(ctx context.Context, svc *service.MetadataService, chunks []map[string]interface{}, kbs []*entity.Knowledgebase, fields []string) {
+	tenantByKB := make(map[string]string, len(kbs))
+	var tenantOrder []string
+	for _, kb := range kbs {
+		if _, seen := tenantByKB[kb.ID]; seen {
+			continue
+		}
+		tenantByKB[kb.ID] = kb.TenantID
+		if !slices.Contains(tenantOrder, kb.TenantID) {
+			tenantOrder = append(tenantOrder, kb.TenantID)
+		}
+	}
+	chunksByTenant := make(map[string][]map[string]interface{}, len(tenantOrder))
+	for _, chunk := range chunks {
+		kbID, _ := chunk["kb_id"].(string)
+		if tenantID, ok := tenantByKB[kbID]; ok {
+			chunksByTenant[tenantID] = append(chunksByTenant[tenantID], chunk)
+		}
+	}
+	for _, tenantID := range tenantOrder {
+		svc.EnrichChunksWithDocMetadata(ctx, chunksByTenant[tenantID], tenantID, fields)
 	}
 }
 

@@ -122,6 +122,11 @@ func (s *ChatPipelineService) agenticRag(
 		// never given it.
 		query := lastUserQuestion(messages)
 		runCtx = agentic_rag.WithQuery(runCtx, query)
+		// The chat's reference_metadata setting (request over prompt_config)
+		// decides which document metadata the corpus tools print, the same
+		// setting that drives the regular pipeline's prompt.
+		includeMeta, metaFields := common.ResolveReferenceMetadata(kwargs, chat.PromptConfig)
+		runCtx = agentic_rag.WithDocMetadata(runCtx, includeMeta, metaFields)
 		// The run's token ceiling. Exceeding it cancels this run and the
 		// terminating fallback answers from the evidence already gathered, so a
 		// runaway search costs a bounded amount instead of an unbounded one.

@@ -179,6 +179,7 @@ curl --request POST \
   - `reference_metadata`: `object` - include document metadata in each reference chunk.
     - `include`: `boolean` - enable document metadata in reference chunks.
     - `fields`: `list[string]` - optional allowlist of metadata keys. Omit to include all. Use an empty list to include none.
+    The request value overrides the chat assistant's `prompt_config.reference_metadata`. The same setting also controls which document metadata the model sees in its prompt, so `include: false` or `fields: []` saves prompt tokens.
   - `metadata_condition`: `object` - metadata filter conditions applied to retrieval results.
 
 #### Response
@@ -2494,6 +2495,7 @@ Retrieves chunks from specified datasets.
   - `"use_kg"`: `boolean`
   - `"include_knowledge_compilation"`: `boolean`
   - `"knowledge_compilation_scope"`: `string`
+  - `"reference_metadata"`: `object`
 
 ##### Request example
 
@@ -2560,6 +2562,12 @@ curl --request POST \
 - `"knowledge_compilation_scope"`: `string`
   Selects which searchable knowledge-compilation chunks to include: `"dataset"` for dataset artifacts, `"document"` for document artifacts, or `"all"` for both. Defaults to `"dataset"` when omitted, `null`, or an empty string. Ordinary source chunks remain eligible. When `"include_knowledge_compilation"` is `false`, all compiled chunks are excluded regardless of scope. Unsupported scope values and non-string values return an argument error. Intermediate wiki rows and disabled chunks remain excluded.
   With `"document_ids"` or metadata filtering, document artifacts and source chunks are limited to the selected documents; dataset artifacts must reference a selected document in their `source_doc_ids`. This parameter is also supported by `POST /api/v1/datasets/search` and `POST /api/v1/datasets/{dataset_id}/search`.
+- `"reference_metadata"`: `object`
+  Opt-in document-level metadata (for example `source_date`, `doc_type`, `source`) returned as `document_metadata` on each chunk. Same semantics as the chat endpoints:
+  - `"include"`: `boolean` - set to `true` to return `document_metadata`. Defaults to `false`; no chunk carries it otherwise.
+  - `"fields"`: `list[string]` - optional allowlist of metadata keys. Omit (or `null`) to return every key; an empty list returns none. Keys a document does not have are skipped.
+
+  Example: `"reference_metadata": {"include": true, "fields": ["source_date"]}`. A malformed value (wrong type) returns an argument error. Also supported by `POST /api/v1/datasets/search` and `POST /api/v1/datasets/{dataset_id}/search`.
 - `"use_kg"`: `boolean`
   Defaults to `false`. For this endpoint (`POST /api/v1/retrieval`), setting this to `true` does not enable multi-hop graph retrieval; the request continues through ordinary hybrid retrieval. The same limitation applies to `POST /api/v1/datasets/search` and `POST /api/v1/datasets/{dataset_id}/search`. To control whether searchable knowledge-compilation chunks are included in ordinary retrieval, use `"include_knowledge_compilation"` and `"knowledge_compilation_scope"`. Knowledge graph generation and viewing through Knowledge Compilation are separate capabilities.
 - `"rerank_id"`: `string`
@@ -2618,6 +2626,9 @@ Success:
                 ],
                 "tag_kwd": [],
                 "dataset_id": "c7ee74067a2c11efb21c0242ac120006",
+                "document_metadata": {
+                    "source_date": "2026-03-01"
+                },
                 "positions": [
                     ""
                 ],
